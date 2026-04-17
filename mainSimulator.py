@@ -18,27 +18,34 @@ settings['relTol']    = 1e-3
 settings['maxStep']   = 5e-2
 
 # Geometry and thermal properties
-settings['hiCoeff'] = 20
-settings['heCoeff'] = 1e-3
+settings['hiCoeff'] = 25
+settings['heCoeff'] = 15
 settings['Tenv']    = 293
-# settings['Awi']     = 1.121
-# settings['Awe']     = 1.166
-# settings['nTanks']  = 2
-# settings['Vt']      = 87.5e-3
-# settings['ri']      = 216.5e-3
+settings['Awi']     = 1.121
+settings['Awe']     = 1.166
+settings['nTanks']  = 2
+settings['Vt']      = 87.5e-3
+settings['ri']      = 216.5e-3
 
+"""
 settings['Awi']    = 0.682
 settings['Awe']    = 0.700
 settings['nTanks'] = 1
 settings['Vt']     = 50e-3
 settings['ri']     = 216.5e-3
+"""
+
+# Set minimum residual mass for ODE termination
+settings['minResidualMass'] = 0.5
 
 # Initial conditions
 settings['T0']    = 293
-# settings['Tload'] = 333
-# settings['pLoad'] = 328e5
+settings['Tload'] = 333
+settings['pLoad'] = 328e5
+"""
 settings['Tload'] = 293
 settings['pLoad'] = 308e5
+"""
 
 # Pressure latch threshold
 settings['pThresh'] = [9.5e5 , 12e5]

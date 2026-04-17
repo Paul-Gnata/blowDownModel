@@ -36,17 +36,14 @@ def blowDownSystem(data, fluid, settings):
     pThresh = settings['pThresh']
 
     # Extract geometry
-    ri  = settings['ri']         # [m]      Tank internal radius
-    V   = settings['Vt']         # [m3]     Tank internal volume
-    Awi = settings['Awi']        # [m2]     Internal wetted area
-    Awe = settings['Awe']        # [m2]     External wetted area
-    hi   = settings['hiCoeff']   # [W/m2/K] Internal convection coefficient 
-    he   = settings['heCoeff']   # [W/m2/K] External convection coefficient 
-    Tenv = settings['Tenv']      # [K]      Source temperature for external convection
-    nTk  = settings['nTanks']    # [-]      Number of GTs in parallel
-    
-    # Correct volume to account for eventual additional tanks
-    V *= nTk
+    ri   = settings['ri']         # [m]      Tank internal radius
+    V    = settings['Vt']         # [m3]     Tank internal volume
+    Awi  = settings['Awi']        # [m2]     Internal wetted area
+    Awe  = settings['Awe']        # [m2]     External wetted area
+    hi   = settings['hiCoeff']    # [W/m2/K] Internal convection coefficient 
+    he   = settings['heCoeff']    # [W/m2/K] External convection coefficient 
+    Tenv = settings['Tenv']       # [K]      Source temperature for external convection
+    nTk  = settings['nTanks']     # [-]      Number of GTs in parallel
 
     # Wall layer properties — each dict: 't' [m], 'lam' [W/mK], 'rho' [kg/m3], 'cp' [J/kgK]
     wallCF = settings['wallCF']
@@ -99,24 +96,32 @@ def blowDownSystem(data, fluid, settings):
     m0   = PropsSI('Dmass', 'T', settings['Tload'], 'P', settings['pLoad'], fluid) * V
 
     # Assemble initial conditions
-    init = np.array([m0, T0, T0, T0, T0, 1.0])
+    init = np.array([m0, T0, T0, T0, T0])
+    
+    # Define event function
+    def depletionEvent(t, state):
+        event = state[0] - settings['minResidualMass']
+        return event
+    depletionEvent.direction  = -1
+    depletionEvent.terminal = True
+    
+    # Initialize latch
+    latch = [True]
 
     # ODE system
     def sysODE(t, state):
-        m, Tg, Tcf, Tad, Tti, z = state
+        m, Tg, Tcf, Tad, Tti = state
 
         # Pressure from state via real gas EOS
         rho = m / V
         p   = PropsSI('P', 'T', Tg, 'Dmass', rho, fluid)
-        
-        # Account for one-way pressure latch
-        zTarget = 1.0 * (p > max(pThresh)) + 0.0 * (p < min(pThresh)) + z * ((p <= max(pThresh)) & (p >= min(pThresh)))
-        
-        # Investigate closing dynamics
-        dz = 1e5 * (zTarget - z)
+                
+        # One-way latch: once p drops below threshold, stays closed forever
+        if p < min(pThresh):
+            latch[0] = False
             
         # Mass flow: MOOG fit * activation * temperature correction
-        act = np.interp(t, tSpan, activation) * z + 1e-3 * (1 - z)
+        act = np.interp(t, tSpan, activation) * float(latch[0])
         
         # Correct mfr accounting for nTanks in parallel
         mfr = np.polyval(mfrSpan, p) * act / nTk
@@ -137,12 +142,10 @@ def blowDownSystem(data, fluid, settings):
         dTad = (qCF2Ad  - qAd2Ti) / cAd
         dTti = (qAd2Ti  - qTi2Gas) / cTi
         
-        # breakpoint()
-
-        return [dm, dTg, dTcf, dTad, dTti, dz]
+        return [dm, dTg, dTcf, dTad, dTti]
 
     # Solve the ODE system
-    sol = solve_ivp(sysODE, (tSpan[0], tSpan[-1]), init, t_eval=tSpan, method=method, atol=absTol, rtol=relTol, max_step=maxStep )
+    sol = solve_ivp(sysODE, (tSpan[0], tSpan[-1]), init, t_eval=tSpan, method=method, atol=absTol, rtol=relTol, max_step=maxStep, events=depletionEvent)
     
     # Include also pressure
     pEvol = PropsSI('P', 'T', sol.y[1], 'Dmass', sol.y[0]/V, fluid)
