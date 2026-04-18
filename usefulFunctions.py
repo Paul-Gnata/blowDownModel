@@ -17,11 +17,20 @@ def gridMinor(ax=None):
     
 def defaultPalatinoInterpreter():
     # Changing plot default settings
-    plt.rcParams["font.family"] = "Palatino Linotype"
+    plt.rcParams["font.family"] = 'Palatino' # 'Palatino Linotype'
     plt.rcParams["mathtext.fontset"] = "stix"
     plt.rcParams["font.size"] = 18
     plt.rc('lines', linewidth = 1.5)
     plt.rc('axes', axisbelow=True)
+    
+def hLaw(mfr, mfr0, coeffs):
+    h0, alpha, hNat = coeffs
+    
+    # Fallback
+    if np.abs(mfr) < 1e-6:
+        return hNat
+    
+    return max(h0 * (np.abs(mfr) / mfr0) ** alpha, hNat)
     
 # Blow-down system of equation, with known mass flow rate
 def blowDownSystem(data, fluid, settings):
@@ -40,11 +49,11 @@ def blowDownSystem(data, fluid, settings):
     V    = settings['Vt']         # [m3]     Tank internal volume
     Awi  = settings['Awi']        # [m2]     Internal wetted area
     Awe  = settings['Awe']        # [m2]     External wetted area
-    hi   = settings['hiCoeff']    # [W/m2/K] Internal convection coefficient 
+    cfs  = settings['coeffs']     # []
     he   = settings['heCoeff']    # [W/m2/K] External convection coefficient 
     Tenv = settings['Tenv']       # [K]      Source temperature for external convection
     nTk  = settings['nTanks']     # [-]      Number of GTs in parallel
-
+    
     # Wall layer properties — each dict: 't' [m], 'lam' [W/mK], 'rho' [kg/m3], 'cp' [J/kgK]
     wallCF = settings['wallCF']
     wallAd = settings['wallAd']
@@ -65,28 +74,28 @@ def blowDownSystem(data, fluid, settings):
 
     # Compute convective resistance
     rConvE = 1.0 / (he * Awe)
-    rConvI = 1.0 / (hi * Awi)
+    rConvI = lambda mfr, mfr0: 1.0 / (hLaw(mfr, mfr0, cfs) * Awi)
     
     # Compute inter-node resistances [K/W] — half layers with log-mean radii
-    rExt2CF = rConvE + np.log(r3 / rlmCF) / (2 * np.pi * wallCF['lam'] * L)             # outer convection → CF node
+    rExt2CF = rConvE + np.log(r3 / rlmCF) / (2 * np.pi * wallCF['lam'] * L)                     # outer convection → CF node
     rCF2Ad  = np.log(rlmCF / r2) / (2 * np.pi * wallCF['lam'] * L) \
-            + np.log(r2 / rlmAd) / (2 * np.pi * wallAd['lam'] * L)                      # CF node  → Ad node
+            + np.log(r2 / rlmAd) / (2 * np.pi * wallAd['lam'] * L)                              # CF node  → Ad node
     rAd2Ti  = np.log(rlmAd / r1) / (2 * np.pi * wallAd['lam'] * L) \
-            + np.log(r1 / rlmTi) / (2 * np.pi * wallTi['lam'] * L)                      # Ad node  → Ti node
-    rTi2Gas = np.log(rlmTi / ri) / (2 * np.pi * wallTi['lam'] * L) + rConvI             # Ti node  → gas
+            + np.log(r1 / rlmTi) / (2 * np.pi * wallTi['lam'] * L)                              # Ad node  → Ti node
+    rTi2Gas = lambda mfr, mfr0: np.log(rlmTi / ri) / (2 * np.pi * wallTi['lam'] * L) \
+                                + rConvI(mfr, mfr0)                                             # Ti node  → gas
 
     # Compute thermal mass of each layer per tank [J/K]
     cTi = wallTi['rho'] * wallTi['cp'] * np.pi * (r1**2 - ri**2) * L
     cAd = wallAd['rho'] * wallAd['cp'] * np.pi * (r2**2 - r1**2) * L
     cCF = wallCF['rho'] * wallCF['cp'] * np.pi * (r3**2 - r2**2) * L
-
+    
     # Activation profile and external wall temperature
     tSpan      = data['t'].astype(float)
     activation = data['activation'].astype(float)
 
     # Retrieve mass flow fit (supplier, characterised at T_ref)
     mfrSpan = data['mfr']
-    # Tref    = 293.15   # [K]
 
     # Retrieve gas constant
     rGas = PropsSI('GAS_CONSTANT', fluid) / PropsSI('MOLAR_MASS', fluid)
@@ -94,6 +103,9 @@ def blowDownSystem(data, fluid, settings):
     # Initial conditions
     T0   = settings['T0']  
     m0   = PropsSI('Dmass', 'T', settings['Tload'], 'P', settings['pLoad'], fluid) * V
+    
+    # Initial mass flow
+    mfr0 = np.polyval(mfrSpan, PropsSI('P', 'T', T0, 'Dmass', m0/V, fluid)) / nTk
 
     # Assemble initial conditions
     init = np.array([m0, T0, T0, T0, T0])
@@ -124,13 +136,13 @@ def blowDownSystem(data, fluid, settings):
         act = np.interp(t, tSpan, activation) * float(latch[0])
         
         # Correct mfr accounting for nTanks in parallel
-        mfr = np.polyval(mfrSpan, p) * act / nTk
+        mfr = np.polyval(mfrSpan, p) * act / nTk * np.sqrt(Tenv/Tg)
 
         # Compute heat fluxes [W] — positive = inward
         qExt2CF = (Tenv - Tcf) / rExt2CF
         qCF2Ad  = (Tcf  - Tad) / rCF2Ad
         qAd2Ti  = (Tad  - Tti) / rAd2Ti
-        qTi2Gas = (Tti  - Tg) / rTi2Gas
+        qTi2Gas = (Tti  - Tg) / rTi2Gas(mfr, mfr0)
 
         # Thermodynamic properties at current state
         cv = PropsSI('Cvmass', 'T', Tg, 'P', p, fluid)
