@@ -1,11 +1,23 @@
 import numpy as np
+import pandas as pd
 import matplotlib.pyplot as plt
-from usefulFunctions import defaultPalatinoInterpreter, gridMinor, blowDownSystem
+from usefulFunctions import defaultPalatinoInterpreter, gridMinor, blowDownSystem, optimizeHeatCoefficient
 
 # Load the interpreter
 defaultPalatinoInterpreter()
 
 # %% SETTINGS
+
+# Select data to be imported
+fileNameRoot     = 'Blowdown_Thruster_'
+fileNameNumber   = '1'                         # Select between 1/2
+fileNamePressure = '4400'                      # Select between 3600/4400
+sheetName        = 'Data1'
+
+fileName = fileNameRoot + fileNameNumber + '_' + fileNamePressure + 'psi.xlsx'
+
+# Import excel data
+rawData = pd.read_excel(fileName, sheet_name=sheetName)
 
 # Generate an allocation library
 data = {}
@@ -65,6 +77,7 @@ settings['wallTi'] = {'t': 0.813e-3, 'lam': 12.0, 'cp': 350.0,  'rho': 4430.0}
 # %% ACTIVATION
 
 # Build an activation profile
+ti   = 20.0
 tWdw = 300.0
 dt   = 1e-3
 tOn  = 950e-3
@@ -72,9 +85,11 @@ tOff = 50e-3
 per  = tOn + tOff
 
 # Assemble the span
-tSpan      = np.arange(0.0, tWdw, dt)
+tSpan0     = np.arange(0.0, ti, dt)
+tSpan1     = np.arange(ti, tWdw, dt)
+tSpan      = np.append(tSpan0, tSpan1)
 tMod       = np.mod(tSpan, per)
-activation = (tMod < tOn).astype(float) - np.linspace(0.06, 0, len(tSpan))*(tMod < tOn)
+activation = ((tMod < tOn).astype(float) - np.linspace(0.06, 0, len(tSpan))*(tMod < tOn))*(tSpan > ti)
 
 # Save in data dict
 data['t']          = tSpan
@@ -87,6 +102,9 @@ mfrData[1] *= 0.453592
 
 # Compute mSpan from linear fitting
 data['mfr'] = np.polyfit(mfrData[0], mfrData[1], 1)
+
+data['TTank'] = np.interp(tSpan, np.array(rawData.iloc[1:,0]).astype(float), (np.array(rawData.iloc[1:,7]).astype(float) + 459.67)*5/9)
+result = optimizeHeatCoefficient(data, 'N2', settings)
 
 # Solve system of ODEs
 [p, y] = blowDownSystem(data, 'N2', settings)

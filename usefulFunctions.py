@@ -2,6 +2,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from CoolProp.CoolProp import PropsSI
 from scipy.integrate import solve_ivp
+from scipy.optimize import minimize
 
 def gridMinor(ax=None):
     """Add minor grid to current plot."""
@@ -163,5 +164,44 @@ def blowDownSystem(data, fluid, settings):
     pEvol = PropsSI('P', 'T', sol.y[1], 'Dmass', sol.y[0]/V, fluid)
 
     return [pEvol , sol.y]
+
+def optimizeHeatCoefficient(data, fluid, settings):
+    
+    # Reference temperature measurement
+    Tmeas = data['TTank']
+
+    iteration = [0]
+
+    def costFcn(coeffs):
+        iteration[0] += 1
+        if coeffs[0] <= 0 or coeffs[2] <= 0:
+            return 1e10
+                
+        settings['coeffs'] = coeffs
+        
+        try:
+            sol = blowDownSystem(data, fluid, settings)
+            Tsim = sol[1][1]
+            
+            if len(Tsim) < len(Tmeas):
+                return 1e10
+        except Exception:
+            return 1e10
+        
+        err = np.sum((Tsim - Tmeas) ** 2)
+        
+        # Print progress
+        print(f"Iter {iteration[0]:4d} | h0={coeffs[0]:7.2f}  alpha={coeffs[1]:6.3f}  h_nat={coeffs[2]:5.2f} | cost={err:.4f} K2")
+        
+        return err
+
+    # Initial guess: h0, alpha, h_nat
+    x0     = np.array([15.0, -0.1, 5.0])
+    bounds = [(1.0, 150.0), (-2.0, 2.0), (1.0, 20.0)]
+
+    result = minimize(costFcn, x0, method='Nelder-Mead', bounds=bounds,
+                      options={'xatol': 1e-3, 'fatol': 1e-3, 'maxiter': 500, 'disp': True})
+
+    return result
         
     
