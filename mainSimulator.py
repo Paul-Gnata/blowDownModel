@@ -8,6 +8,7 @@ defaultPalatinoInterpreter()
 
 # %% SETTINGS
 
+"""
 # Select data to be imported
 fileNameRoot     = 'Blowdown_Thruster_'
 fileNameNumber   = '1'                         # Select between 1/2
@@ -18,6 +19,7 @@ fileName = fileNameRoot + fileNameNumber + '_' + fileNamePressure + 'psi.xlsx'
 
 # Import excel data
 rawData = pd.read_excel(fileName, sheet_name=sheetName)
+"""
 
 # Generate an allocation library
 data = {}
@@ -33,22 +35,23 @@ settings['maxStep']   = 2.5e-2
 settings['hiCoeff'] = 15
 settings['heCoeff'] = 15
 settings['Tenv']    = 293
-settings['coeffs']  = [15, -0.65, 22]
+settings['coeffs']  = [150, 0.435, 5.5]
 
-"""
+
 settings['Awi']     = 1.121
 settings['Awe']     = 1.166
 settings['nTanks']  = 2
 settings['Vt']      = 87.5e-3
 settings['ri']      = 216.5e-3
 
-"""
 
+"""
 settings['Awi']    = 0.682
 settings['Awe']    = 0.700
 settings['nTanks'] = 1
 settings['Vt']     = 50e-3
 settings['ri']     = 207.5e-3
+"""
 
 # Set minimum residual mass for ODE termination
 settings['minResidualMass'] = 0.5
@@ -56,13 +59,14 @@ settings['minResidualMass'] = 0.5
 # Initial conditions
 settings['T0']    = 293
 
-"""
+
 settings['Tload'] = 333
 settings['pLoad'] = 328e5
-"""
 
+"""
 settings['Tload'] = 290
 settings['pLoad'] = 308e5
+"""
 
 
 # Pressure latch threshold
@@ -78,7 +82,7 @@ settings['wallTi'] = {'t': 0.813e-3, 'lam': 12.0, 'cp': 350.0,  'rho': 4430.0}
 
 # Build an activation profile
 ti   = 20.0
-tWdw = 300.0
+tWdw = 400.0
 dt   = 1e-3
 tOn  = 950e-3
 tOff = 50e-3
@@ -103,8 +107,10 @@ mfrData[1] *= 0.453592
 # Compute mSpan from linear fitting
 data['mfr'] = np.polyfit(mfrData[0], mfrData[1], 1)
 
+"""
 data['TTank'] = np.interp(tSpan, np.array(rawData.iloc[1:,0]).astype(float), (np.array(rawData.iloc[1:,7]).astype(float) + 459.67)*5/9)
 result = optimizeHeatCoefficient(data, 'N2', settings)
+"""
 
 # Solve system of ODEs
 [p, y] = blowDownSystem(data, 'N2', settings)
